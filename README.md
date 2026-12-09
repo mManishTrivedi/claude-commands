@@ -73,7 +73,7 @@ Marks the rest of the session as sensitive. Claude saves nothing: no memory, no 
 Deletes the session you run it in.
 
 - **Terminal (`claude`)**: marks the session; when you `/exit`, a `SessionEnd` hook deletes its transcript, subagent transcripts, file history, session env, todos, debug log and its lines in `~/.claude/history.jsonl`.
-- **Claude desktop app**: the app won't let a session delete itself, so `/delete-me` archives it, and a `SessionStart` hook has your next session delete it through the app (you approve a card).
+- **Claude desktop app**: the app won't let a session delete itself while it's open, so `/delete-me` queues it. Your next message in any other session triggers a `UserPromptSubmit` hook that has Claude delete it through the app (you approve a card). Nothing is archived.
 
 ```
 /delete-me           # delete this session
@@ -90,8 +90,8 @@ Add the hooks to `~/.claude/settings.json`:
 
 ```json
 "hooks": {
-  "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.claude/scripts/delete-me.sh\" session-start", "timeout": 10 }] }],
-  "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "\"$HOME/.claude/scripts/delete-me.sh\" session-end", "timeout": 10 }] }]
+  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.claude/scripts/delete-me.sh\" user-prompt", "timeout": 10 }] }],
+  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "\"$HOME/.claude/scripts/delete-me.sh\" session-end", "timeout": 10 }] }]
 }
 ```
 

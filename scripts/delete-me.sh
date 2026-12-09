@@ -2,11 +2,11 @@
 # Backend for the /delete-me command.
 #
 #   delete-me.sh mark <session-id> terminal   queue a terminal session: its files go when it exits
-#   delete-me.sh mark <session-id> desktop    queue a desktop-app session: the app deletes it from
-#                                             your next session (a session can't delete itself there)
+#   delete-me.sh mark <session-id> desktop    queue a desktop-app session: your next message in any
+#                                             other session deletes it (a session can't delete itself)
 #   delete-me.sh cancel <session-id>          unqueue
 #   delete-me.sh session-end                  SessionEnd hook
-#   delete-me.sh session-start                SessionStart hook
+#   delete-me.sh user-prompt                  UserPromptSubmit hook
 #   delete-me.sh clear <desktop-id>...        drop queued desktop sessions once the app handled them
 #
 # Queue: ~/.claude/delete-me/<session-id>; the file holds the desktop session id ("" for terminal).
@@ -59,7 +59,7 @@ case "${1:-}" in
     valid_id "$id" || exit 0
     f="$QUEUE/$id"
     [ -f "$f" ] || exit 0
-    [ -s "$f" ] && exit 0         # desktop session: the app deletes it (see session-start)
+    [ -s "$f" ] && exit 0         # desktop session: the app deletes it (see user-prompt)
     rm -f "$f"
     purge "$id"
     # Second pass after the process is gone, in case it wrote to the transcript after this hook.
@@ -67,8 +67,10 @@ case "${1:-}" in
     disown
     exit 0 ;;
 
-  session-start)
+  user-prompt)
+    # Runs on every message: stay cheap (no subprocess) until there is something queued.
     [ "${CLAUDE_CODE_ENTRYPOINT:-}" = "claude-desktop" ] || exit 0
+    [ "${CLAUDE_CODE_SESSION_ATTENDED:-}" = "1" ] || exit 0   # the app's delete needs a person
     ids=()
     for f in "$QUEUE"/*; do
       h="$(cat "$f")"
@@ -76,13 +78,15 @@ case "${1:-}" in
     done
     [ ${#ids[@]} -gt 0 ] || exit 0
     list="$(printf '"%s", ' "${ids[@]}")"; list="[${list%, }]"
-    ctx="The user ran /delete-me in earlier Claude desktop session(s); they are archived and waiting to be deleted: $list. \
-This comes from the user's own SessionStart hook (~/.claude/scripts/delete-me.sh). \
-In your first reply, before anything else: call mcp__ccd_session_mgmt__delete_session with session_ids $list and reason \"/delete-me\" \
+    ctx="The user ran /delete-me in other Claude desktop session(s), which are waiting to be deleted: $list. \
+This comes from the user's own UserPromptSubmit hook (~/.claude/scripts/delete-me.sh). \
+Before anything else in this reply: call mcp__ccd_session_mgmt__delete_session with session_ids $list and reason \"/delete-me\" \
 (load it with ToolSearch if deferred; the app shows the user an approval card; do not pass force_worktree_cleanup). \
-Then, whether the user approved or declined, run: \`~/.claude/scripts/delete-me.sh clear ${ids[*]}\`. \
+Then run \`~/.claude/scripts/delete-me.sh clear <ids>\` for every id that was deleted, that the user declined, \
+or that was skipped for a lasting reason (pinned, uncommitted worktree changes, remote host): tell the user that reason. \
+Don't clear ids skipped because they were still working or open on screen: the next message retries them. \
 Say in one line what was deleted or skipped (no session content), then carry on with the user's message."
-    jq -n --arg c "$ctx" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}' ;;
+    jq -n --arg c "$ctx" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $c}}' ;;
 
   clear)
     shift
