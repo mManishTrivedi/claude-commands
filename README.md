@@ -59,6 +59,42 @@ Download AWS CloudWatch logs, extract errors, and generate a summary — all via
 
 **Requires**: [`awslogs`](https://github.com/jorgebastida/awslogs) (`pip3 install awslogs`) + valid AWS credentials/profile
 
+### `/private`
+
+Marks the rest of the session as sensitive. Claude saves nothing: no memory, no files or `_handoff/` docs, no artifacts, messages or external tools, and no other sessions. It only instructs Claude; Claude Code still keeps the transcript on disk, so finish with `/delete-me`.
+
+```
+/private                         # turn it on, then talk
+/private <your sensitive question>
+```
+
+### `/delete-me`
+
+Deletes the session you run it in.
+
+- **Terminal (`claude`)**: marks the session; when you `/exit`, a `SessionEnd` hook deletes its transcript, subagent transcripts, file history, session env, todos, debug log and its lines in `~/.claude/history.jsonl`.
+- **Claude desktop app**: the app won't let a session delete itself, so `/delete-me` archives it, and a `SessionStart` hook has your next session delete it through the app (you approve a card).
+
+```
+/delete-me           # delete this session
+/delete-me cancel    # undo, before it's gone
+```
+
+**Requires**: `jq`, the script and two hooks. Link the script:
+
+```bash
+ln -s "$PWD/scripts/delete-me.sh" ~/.claude/scripts/delete-me.sh
+```
+
+Add the hooks to `~/.claude/settings.json`:
+
+```json
+"hooks": {
+  "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$HOME/.claude/scripts/delete-me.sh\" session-start", "timeout": 10 }] }],
+  "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "\"$HOME/.claude/scripts/delete-me.sh\" session-end", "timeout": 10 }] }]
+}
+```
+
 ## Adding Your Own Commands
 
 Drop any `.md` file into `commands/` following the [Claude Code custom slash command format](https://docs.anthropic.com/en/docs/claude-code/slash-commands):
