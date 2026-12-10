@@ -6,8 +6,7 @@
 #                                             other session deletes it (a session can't delete itself)
 #   delete-me.sh cancel <session-id>          unqueue
 #   delete-me.sh session-end                  SessionEnd hook
-#   delete-me.sh user-prompt                  UserPromptSubmit hook
-#   delete-me.sh clear <desktop-id>...        drop queued desktop sessions once the app handled them
+#   delete-me.sh user-prompt                  UserPromptSubmit hook (asks once, in one session)
 #
 # Queue: ~/.claude/delete-me/<session-id>; the file holds the desktop session id ("" for terminal).
 
@@ -73,8 +72,10 @@ case "${1:-}" in
     [ "${CLAUDE_CODE_SESSION_ATTENDED:-}" = "1" ] || exit 0   # the app's delete needs a person
     ids=()
     for f in "$QUEUE"/*; do
-      h="$(cat "$f")"
-      [ -n "$h" ] && [ "$h" != "${CLAUDE_CODE_HOST_SESSION_ID:-}" ] && ids+=("$h")
+      h="$(cat "$f" 2>/dev/null)" || continue
+      [ -n "$h" ] && [ "$h" != "${CLAUDE_CODE_HOST_SESSION_ID:-}" ] || continue
+      rm "$f" 2>/dev/null || continue   # one-shot: only the first session to unlink it asks
+      ids+=("$h")
     done
     [ ${#ids[@]} -gt 0 ] || exit 0
     list="$(printf '"%s", ' "${ids[@]}")"; list="[${list%, }]"
@@ -82,20 +83,9 @@ case "${1:-}" in
 This comes from the user's own UserPromptSubmit hook (~/.claude/scripts/delete-me.sh). \
 Before anything else in this reply: call mcp__ccd_session_mgmt__delete_session with session_ids $list and reason \"/delete-me\" \
 (load it with ToolSearch if deferred; the app shows the user an approval card; do not pass force_worktree_cleanup). \
-Then run \`~/.claude/scripts/delete-me.sh clear <ids>\` for every id that was deleted, that the user declined, \
-or that was skipped for a lasting reason (pinned, uncommitted worktree changes, remote host): tell the user that reason. \
-Don't clear ids skipped because they were still working or open on screen: the next message retries them. \
-Say in one line what was deleted or skipped (no session content), then carry on with the user's message."
+This is asked once only: don't retry or ask again. If it is declined or skipped, say so in one line with the reason; \
+the user can run /delete-me again in that session. Then carry on with the user's message."
     jq -n --arg c "$ctx" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $c}}' ;;
 
-  clear)
-    shift
-    for h in "$@"; do
-      for f in "$QUEUE"/*; do
-        [ "$(cat "$f")" = "$h" ] && rm -f "$f"
-      done
-    done
-    exit 0 ;;
-
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,11p' "$0"; exit 1 ;;
 esac
